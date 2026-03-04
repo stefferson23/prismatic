@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Prismatic - Arte Cubista</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;500;700&display=swap');
+
+        :root {
+            --bg-color: #1a1a1a;
+            --panel-color: #262626;
+            --accent-color: #D4A373;
+            --text-color: #e5e5e5;
+            --border-color: #333;
+        }
+
+        body {
+            font-family: 'Space Grotesk', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            overflow: hidden;
+            touch-action: none; /* Impede zoom nativo do browser */
+        }
+
+        /* --- TELA INICIAL --- */
+        #splash-screen {
+            position: fixed; inset: 0; background-color: #121212; z-index: 100;
+            display: flex; flex-direction: column; padding: 20px; overflow-y: auto;
+        }
+        .gallery-grid {
+            display: grid; 
+            /* Mobile first: 2 colunas */
+            grid-template-columns: repeat(2, 1fr);
+            gap: 15px; padding-bottom: 40px;
+        }
+        @media (min-width: 768px) {
+            .gallery-grid {
+                grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+            }
+        }
+        
+        .gallery-item {
+            background: white; border-radius: 8px; overflow: hidden; cursor: pointer;
+            transition: transform 0.2s; border: 2px solid transparent; 
+            aspect-ratio: 3/4; /* Mantém a forma do cartão consistente */
+            display: flex; align-items: center; justify-content: center;
+        }
+        .gallery-item:hover { transform: scale(1.02); border-color: var(--accent-color); }
+        .gallery-item img { 
+            width: 100%; height: 100%; 
+            object-fit: contain; /* Garante que a imagem não distorce na galeria */
+            pointer-events: none; 
+            background-color: #fff;
+        }
+
+        /* --- UI DO APP --- */
+        .top-bar {
+            height: 50px; background: var(--panel-color); border-bottom: 1px solid var(--border-color);
+            display: flex; align-items: center; justify-content: space-between; padding: 0 16px; z-index: 50;
+        }
+        
+        /* Painéis Laterais */
+        .sidebar {
+            background: var(--panel-color); border-right: 1px solid var(--border-color);
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); 
+            z-index: 40; display: flex; flex-direction: column;
+            width: 60px; /* Largura padrão */
+        }
+        .sidebar-right { 
+            border-left: 1px solid var(--border-color); border-right: none; 
+            width: 240px;
+        }
+        
+        /* Classes para esconder painéis (transição suave) */
+        .sidebar-hidden {
+            width: 0 !important;
+            opacity: 0;
+            padding: 0 !important;
+            overflow: hidden;
+            border: none;
+        }
+
+        .b-btn {
+            background: #333; border: 1px solid #000; border-radius: 4px; color: #aaa; transition: all 0.1s;
+        }
+        .b-btn:active { transform: scale(0.95); }
+        .b-btn.active { background: #444; border-left: 3px solid var(--accent-color); color: white; }
+        .tool-btn { width: 42px; height: 42px; display: flex; align-items: center; justify-content: center; }
+
+        /* Sliders */
+        input[type=range] { -webkit-appearance: none; background: transparent; width: 100%; }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none; height: 16px; width: 16px; border-radius: 50%;
+            background: var(--accent-color); margin-top: -6px; cursor: pointer; border: 2px solid #fff;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%; height: 4px; background: #555; border-radius: 2px;
+        }
+
+        /* --- VIEWPORT & CANVAS --- */
+        #viewport {
+            flex: 1;
+            background-color: #111;
+            overflow: hidden;
+            position: relative;
+            cursor: grab;
+            touch-action: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #viewport.panning { cursor: grabbing; }
+
+        #art-container {
+            position: relative;
+            transform-origin: center center;
+            box-shadow: 0 0 50px rgba(0,0,0,0.8);
+            background: white;
+            opacity: 0; 
+            transition: opacity 0.3s;
+            /* CRUCIAL FIX: Impede o flexbox de esmagar o desenho */
+            flex-shrink: 0; 
+        }
+
+        #painting-canvas {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1;
+        }
+        #template-img {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 2;
+            pointer-events: none; mix-blend-mode: multiply;
+            object-fit: fill; /* Garante preenchimento exato do container dimensionado */
+        }
+
+        /* Paleta */
+        .color-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+        .swatch { aspect-ratio: 1; border-radius: 4px; cursor: pointer; border: 1px solid rgba(255,255,255,0.1); }
+        .swatch.active { border: 2px solid white; box-shadow: 0 0 0 2px var(--accent-color); transform: scale(1.1); z-index: 10; }
+
+        /* Toggles */
+        .toggle-btn {
+            position: absolute; top: 50%; transform: translateY(-50%);
+            background: var(--panel-color); border: 1px solid var(--border-color);
+            padding: 12px 6px; z-index: 60; cursor: pointer;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.5);
+        }
+        .t-left { left: 0; border-radius: 0 8px 8px 0; }
+        .t-right { right: 0; border-radius: 8px 0 0 8px; }
+
+        .zoom-controls {
+            position: absolute; bottom: 20px; right: 20px;
+            display: flex; gap: 8px; z-index: 50;
+        }
+        .zoom-btn {
+            background: rgba(0,0,0,0.7); color: white; border: 1px solid #444;
+            width: 40px; height: 40px; border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+        }
+        
+        /* Loading Overlay for Bucket Fill */
+        #fill-loading {
+            position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.5); z-index: 200;
+            display: none; align-items: center; justify-content: center;
+            color: white; font-weight: bold;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col">
+
+    <!-- SPLASH -->
+    <div id="splash-screen">
+        <div class="text-center mb-6 mt-4">
+            <h1 class="text-3xl font-bold text-[#D4A373] tracking-widest uppercase mb-1">Prismatic</h1>
+            <p class="text-gray-500 text-xs uppercase tracking-wider">Cubist Coloring Book</p>
+        </div>
+        <div class="gallery-grid" id="gallery"></div>
+        <button onclick="startApp(null)" class="mt-auto py-4 bg-[#222] border-t border-[#333] text-[#D4A373] font-bold uppercase tracking-widest hover:bg-[#2a2a2a] sticky bottom-0">
+            Tela em Branco
+        </button>
+    </div>
+
+    <!-- APP -->
+    <div id="app-interface" class="flex-1 flex flex-col hidden h-full">
+        <!-- Header -->
+        <header class="top-bar flex-shrink-0">
+            <div class="flex items-center gap-2 cursor-pointer" onclick="goHome()">
+                <i data-lucide="layout-grid" class="text-gray-400 hover:text-white w-5 h-5"></i>
+                <span class="text-sm font-bold tracking-widest text-[#D4A373] uppercase hidden sm:inline">Prismatic</span>
+            </div>
+            <div class="flex gap-2">
+                <button id="undoBtn" class="b-btn p-2 w-10 h-10" title="Desfazer"><i data-lucide="undo-2" class="w-5 h-5"></i></button>
+                <button id="saveBtn" class="b-btn p-2 w-10 h-10 text-[#D4A373]" title="Salvar"><i data-lucide="download" class="w-5 h-5"></i></button>
+            </div>
+        </header>
+
+        <!-- Workspace -->
+        <div class="flex-1 flex overflow-hidden relative">
+            
+            <!-- Ferramentas Esquerda -->
+            <aside id="leftPanel" class="sidebar flex-shrink-0 items-center py-4 gap-3">
+                <button class="b-btn tool-btn active" id="btnBrush" onclick="setTool('brush')" title="Pincel"><i data-lucide="brush" class="w-5 h-5"></i></button>
+                <button class="b-btn tool-btn" id="btnMarker" onclick="setTool('marker')" title="Marcador"><i data-lucide="highlighter" class="w-5 h-5"></i></button>
+                <button class="b-btn tool-btn" id="btnSpray" onclick="setTool('spray')" title="Spray"><i data-lucide="spray-can" class="w-5 h-5"></i></button>
+                <button class="b-btn tool-btn" id="btnBucket" onclick="setTool('bucket')" title="Balde de Tinta"><i data-lucide="paint-bucket" class="w-5 h-5"></i></button>
+                
+                <div class="h-[1px] w-8 bg-gray-700 my-2"></div>
+                <button class="b-btn tool-btn text-red-300" id="btnEraser" onclick="setTool('eraser')" title="Borracha"><i data-lucide="eraser" class="w-5 h-5"></i></button>
+                <button class="b-btn tool-btn text-red-500" onclick="clearCanvas()" title="Limpar Tela"><i data-lucide="trash-2" class="w-5 h-5"></i></button>
+            </aside>
+
+            <div class="toggle-btn t-left" onclick="togglePanel('left')"><i data-lucide="chevron-left" class="w-4 h-4" id="icon-left"></i></div>
+            <div class="toggle-btn t-right" onclick="togglePanel('right')"><i data-lucide="chevron-right" class="w-4 h-4" id="icon-right"></i></div>
+
+            <!-- VIEWPORT -->
+            <main id="viewport">
+                <div id="art-container">
+                    <canvas id="painting-canvas"></canvas>
+                    <img id="template-img" src="" alt="" draggable="false" crossorigin="anonymous">
+                </div>
+                
+                <!-- Loading Fill -->
+                <div id="fill-loading">
+                    <i data-lucide="loader" class="w-8 h-8 animate-spin text-[#D4A373]"></i>
+                </div>
+
+                <div class="zoom-controls">
+                    <button class="zoom-btn" onclick="resetZoom()" title="Ajustar ao Ecrã"><i data-lucide="maximize" class="w-5 h-5"></i></button>
+                </div>
+            </main>
+
+            <!-- Propriedades Direita -->
+            <aside id="rightPanel" class="sidebar sidebar-right flex-shrink-0">
+                <div class="p-4 space-y-6 overflow-y-auto h-full">
+                    <div>
+                        <label class="text-xs font-bold text-gray-500 uppercase mb-2 block">Pincel</label>
+                        <div class="space-y-4">
+                            <div>
+                                <div class="flex justify-between text-xs mb-1 text-gray-400"><span>Tamanho</span> <span id="sizeVal">15</span></div>
+                                <input type="range" min="1" max="150" value="15" id="sizeRange" oninput="updateSettings()">
+                            </div>
+                            <div>
+                                <div class="flex justify-between text-xs mb-1 text-gray-400"><span>Opacidade</span> <span id="opacityVal">100%</span></div>
+                                <input type="range" min="1" max="100" value="100" id="opacityRange" oninput="updateSettings()">
+                            </div>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="text-xs font-bold text-gray-500 uppercase mb-2 block">Paleta Cubista</label>
+                        <div class="color-grid" id="palette"></div>
+                    </div>
+                </div>
+            </aside>
+        </div>
+    </div>
+
+    <!-- Toast -->
+    <div id="toast" class="fixed top-20 left-1/2 transform -translate-x-1/2 bg-[#D4A373] text-black font-bold px-6 py-3 rounded shadow-xl z-[200] opacity-0 pointer-events-none transition-all flex items-center gap-2">
+        <i data-lucide="check" class="w-4 h-4"></i> Arte Guardada!
+    </div>
+
+    <script>
+        lucide.createIcons();
+
+        // --- DADOS ---
+        const templates = [
+            "https://i.imgur.com/qgLGvTt.jpeg", "https://i.imgur.com/mv1iCaJ.jpeg",
+            "https://i.imgur.com/QXxCAuI.jpeg", "https://i.imgur.com/FjtDkUX.jpeg",
+            "https://i.imgur.com/6RUC9TC.jpeg", "https://i.imgur.com/rQ8GP9T.jpeg",
+            "https://i.imgur.com/EefS85Q.jpeg"
+        ];
+        
+        // Paleta base 25 cores + 15 novas cores = 40 cores
+        const colors = [
+            // Originais
+            '#D4A373', '#FAEDCD', '#FEFAE0', '#E9EDC9', '#CCD5AE',
+            '#8B4513', '#A0522D', '#CD853F', '#DEB887', '#F4A460',
+            '#264653', '#2A9D8F', '#E9C46A', '#F4A261', '#E76F51',
+            '#606C38', '#283618', '#BC6C25', '#DDA15E', '#1B263B',
+            '#000000', '#333333', '#666666', '#999999', '#CCCCCC',
+            // +15 Novas Cores Cubistas
+            '#A67C52', '#D9B382', '#7A8B7A', '#5C6B73', '#8C3A3A',
+            '#B8A99A', '#4D443F', '#E6D5B8', '#9C8D7B', '#3A4F41',
+            '#C27A5B', '#6B5B54', '#E3DAC9', '#2A2A2A', '#785E53'
+        ];
+
+        // --- VARIÁVEIS ---
+        let currentTool = 'brush';
+        let brushColor = '#D4A373';
+        let brushSize = 15;
+        let brushOpacity = 1;
+        
+        const viewport = document.getElementById('viewport');
+        const artContainer = document.getElementById('art-container');
+        const canvas = document.getElementById('painting-canvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const templateImg = document.getElementById('template-img');
+
+        // Zoom & Pan
+        let scale = 1;
+        let panX = 0;
+        let panY = 0;
+        let startPanX = 0;
+        let startPanY = 0;
+
+        let isDrawing = false;
+        let lastX = 0, lastY = 0;
+        let history = [], historyStep = -1;
+
+        // --- INICIALIZAÇÃO ---
+        window.onload = () => {
+            renderGallery();
+            renderPalette();
+
+            // Eventos unificados
+            viewport.addEventListener('wheel', handleWheel, { passive: false });
+            viewport.addEventListener('touchstart', handleTouchStart, { passive: false });
+            viewport.addEventListener('touchmove', handleTouchMove, { passive: false });
+            viewport.addEventListener('touchend', handleTouchEnd);
+            
+            // Mouse
+            artContainer.addEventListener('mousedown', (e) => {
+                if(e.button === 0) startDraw({ clientX: e.clientX, clientY: e.clientY }); 
+            });
+            window.addEventListener('mousemove', (e) => {
+                if(isDrawing) draw({ clientX: e.clientX, clientY: e.clientY });
+            });
+            window.addEventListener('mouseup', endDraw);
+
+            document.getElementById('saveBtn').addEventListener('click', saveArt);
+            document.getElementById('undoBtn').addEventListener('click', undo);
+        };
+
+        function renderGallery() {
+            const grid = document.getElementById('gallery');
+            templates.forEach(url => {
+                const item = document.createElement('div');
+                item.className = 'gallery-item';
+                item.innerHTML = `<img src="${url}" loading="lazy">`;
+                item.onclick = () => startApp(url);
+                grid.appendChild(item);
+            });
+        }
+
+        function renderPalette() {
+            const grid = document.getElementById('palette');
+            colors.forEach((c, i) => {
+                const el = document.createElement('div');
+                el.className = `swatch ${i===0 ? 'active':''}`;
+                el.style.backgroundColor = c;
+                el.onclick = () => setColor(c, el);
+                grid.appendChild(el);
+            });
+        }
+
+        function startApp(imgUrl) {
+            document.getElementById('splash-screen').style.display = 'none';
+            document.getElementById('app-interface').classList.remove('hidden');
+
+            const hdWidth = 1200; 
+            const hdHeight = 1600;
+
+            if (imgUrl) {
+                const imgLoader = new Image();
+                imgLoader.crossOrigin = "anonymous";
+                imgLoader.src = imgUrl;
+                imgLoader.onload = () => {
+                    setupCanvasResolution(imgLoader.naturalWidth, imgLoader.naturalHeight, imgUrl);
+                };
+            } else {
+                setupCanvasResolution(hdWidth, hdHeight, null);
+            }
+        }
+
+        function setupCanvasResolution(w, h, src) {
+            artContainer.style.width = w + 'px';
+            artContainer.style.height = h + 'px';
+            canvas.width = w;
+            canvas.height = h;
+
+            if (src) {
+                templateImg.src = src;
+                templateImg.style.display = 'block';
+            } else {
+                templateImg.style.display = 'none';
+                ctx.fillStyle = "white";
+                ctx.fillRect(0,0,w,h);
+            }
+
+            setTimeout(() => {
+                resetZoom();
+                artContainer.style.opacity = '1';
+                saveState();
+            }, 50);
+        }
+
+        // --- ZOOM ENGINE ---
+
+        function updateTransform() {
+            artContainer.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
+        }
+
+        function resetZoom() {
+            const vW = viewport.clientWidth;
+            const vH = viewport.clientHeight;
+            const cW = parseInt(artContainer.style.width);
+            const cH = parseInt(artContainer.style.height);
+
+            const scaleW = (vW - 40) / cW;
+            const scaleH = (vH - 40) / cH;
+            scale = Math.min(scaleW, scaleH);
+            
+            panX = 0;
+            panY = 0;
+            
+            updateTransform();
+        }
+
+        function handleWheel(e) {
+            if (e.ctrlKey || e.metaKey) {
+                e.preventDefault();
+                const delta = e.deltaY > 0 ? 0.9 : 1.1;
+                const newScale = scale * delta;
+                if (newScale > 0.05 && newScale < 10) {
+                    scale = newScale;
+                    updateTransform();
+                }
+            }
+        }
+
+        // --- TOUCH LOGIC ---
+        let lastDist = 0;
+        let activeTouches = 0;
+
+        function getDist(p1, p2) {
+            return Math.sqrt(Math.pow(p1.clientX - p2.clientX, 2) + Math.pow(p1.clientY - p2.clientY, 2));
+        }
+
+        function getCenter(p1, p2) {
+            return { x: (p1.clientX + p2.clientX)/2, y: (p1.clientY + p2.clientY)/2 };
+        }
+
+        function handleTouchStart(e) {
+            activeTouches = e.touches.length;
+            
+            if (activeTouches === 1) {
+                const touch = e.touches[0];
+                startDraw({ clientX: touch.clientX, clientY: touch.clientY });
+            } else if (activeTouches === 2) {
+                isDrawing = false;
+                lastDist = getDist(e.touches[0], e.touches[1]);
+                const center = getCenter(e.touches[0], e.touches[1]);
+                startPanX = center.x - panX;
+                startPanY = center.y - panY;
+            }
+        }
+
+        function handleTouchMove(e) {
+            e.preventDefault(); 
+            
+            if (e.touches.length === 1 && isDrawing) {
+                const touch = e.touches[0];
+                draw({ clientX: touch.clientX, clientY: touch.clientY });
+            } else if (e.touches.length === 2) {
+                const newDist = getDist(e.touches[0], e.touches[1]);
+                const scaleFactor = newDist / lastDist;
+                
+                const center = getCenter(e.touches[0], e.touches[1]);
+                panX = center.x - startPanX;
+                panY = center.y - startPanY;
+
+                scale = scale * scaleFactor;
+                scale = Math.max(0.1, Math.min(scale, 10)); 
+                
+                lastDist = newDist;
+                startPanX = center.x - panX;
+                startPanY = center.y - panY;
+                
+                updateTransform();
+            }
+        }
+
+        function handleTouchEnd(e) {
+            activeTouches = e.touches.length;
+            if (activeTouches === 0) endDraw();
+        }
+
+        // --- ALGORITMO DE BALDE DE TINTA (FLOOD FILL) ---
+        function hexToRgb(hex) {
+            var result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+            return result ? { r: parseInt(result[1], 16), g: parseInt(result[2], 16), b: parseInt(result[3], 16) } : {r: 0, g: 0, b: 0};
+        }
+
+        function floodFill(startX, startY, fillColorHex) {
+            const cw = canvas.width;
+            const ch = canvas.height;
+            if (startX < 0 || startX >= cw || startY < 0 || startY >= ch) return;
+
+            // Mostrar tela de loading para não parecer que o app travou
+            document.getElementById('fill-loading').style.display = 'flex';
+
+            // Usar setTimeout para permitir a renderização do loading antes de congelar a thread
+            setTimeout(() => {
+                // 1. Criar um canvas temporário com a pintura + linhas pretas (para saber as bordas)
+                const combinedCanvas = document.createElement('canvas');
+                combinedCanvas.width = cw;
+                combinedCanvas.height = ch;
+                const combinedCtx = combinedCanvas.getContext('2d', { willReadFrequently: true });
+
+                combinedCtx.fillStyle = '#ffffff';
+                combinedCtx.fillRect(0, 0, cw, ch);
+                combinedCtx.drawImage(canvas, 0, 0);
+                if (templateImg.src && templateImg.style.display !== 'none') {
+                    combinedCtx.globalCompositeOperation = 'multiply';
+                    combinedCtx.drawImage(templateImg, 0, 0, cw, ch);
+                }
+
+                // 2. Extrair os dados para processamento
+                const combinedData = combinedCtx.getImageData(0, 0, cw, ch).data;
+                const mainImageData = ctx.getImageData(0, 0, cw, ch);
+                const mainData = mainImageData.data;
+
+                const startPos = (startY * cw + startX) * 4;
+                const targetR = combinedData[startPos];
+                const targetG = combinedData[startPos + 1];
+                const targetB = combinedData[startPos + 2];
+
+                const fillRGB = hexToRgb(fillColorHex);
+                const tolerance = 60; // Tolerância ajustada para contornar falhas de compressão JPEG com segurança
+
+                // Se clicarmos exatamente na mesma cor (ou quase impercetível), aborta rápido
+                if (Math.abs(fillRGB.r - targetR) < 5 &&
+                    Math.abs(fillRGB.g - targetG) < 5 &&
+                    Math.abs(fillRGB.b - targetB) < 5) {
+                    document.getElementById('fill-loading').style.display = 'none';
+                    return; 
+                }
+
+                // Stack linear pré-alocado (muito mais rápido que arrays nativos do JS)
+                const stack = new Int32Array(cw * ch * 2);
+                // Matriz de visitados para impedir o loop infinito
+                const visited = new Uint8Array(cw * ch); 
+                
+                // Array para guardar as bordas e expandir a cor (anti-aliasing fix)
+                const edges = new Int32Array(cw * ch);
+                let edgePtr = 0;
+                
+                let ptr = 0;
+                stack[ptr++] = startX;
+                stack[ptr++] = startY;
+
+                while (ptr > 0) {
+                    const y = stack[--ptr];
+                    const x = stack[--ptr];
+                    const pxIdx = y * cw + x;
+
+                    // Se já visitamos este pixel, ignora
+                    if (visited[pxIdx]) continue;
+                    visited[pxIdx] = 1;
+
+                    const idx = pxIdx * 4;
+                    const r = combinedData[idx];
+                    const g = combinedData[idx + 1];
+                    const b = combinedData[idx + 2];
+
+                    if (Math.abs(r - targetR) <= tolerance &&
+                        Math.abs(g - targetG) <= tolerance &&
+                        Math.abs(b - targetB) <= tolerance) {
+
+                        // Aplica cor na pintura oficial
+                        mainData[idx] = fillRGB.r;
+                        mainData[idx+1] = fillRGB.g;
+                        mainData[idx+2] = fillRGB.b;
+                        mainData[idx+3] = 255;
+
+                        // Adiciona vizinhos à pilha apenas se não foram visitados
+                        if (x > 0 && !visited[pxIdx - 1]) { stack[ptr++] = x - 1; stack[ptr++] = y; }
+                        if (x < cw - 1 && !visited[pxIdx + 1]) { stack[ptr++] = x + 1; stack[ptr++] = y; }
+                        if (y > 0 && !visited[pxIdx - cw]) { stack[ptr++] = x; stack[ptr++] = y - 1; }
+                        if (y < ch - 1 && !visited[pxIdx + cw]) { stack[ptr++] = x; stack[ptr++] = y + 1; }
+                    } else {
+                        // É um pixel de borda (linha preta ou desfoque do JPEG)
+                        // Guardamos para a expansão de cor (remover o halo branco)
+                        edges[edgePtr++] = pxIdx;
+                    }
+                }
+
+                // --- EXPANSÃO DA COR (Sangria / Dilation) ---
+                // Espalha a cor 2 pixels "para dentro" das linhas pretas do desenho.
+                // Como o desenho está em modo "Multiply", a linha preta continua preta,
+                // mas os pixels cinzas/brancos ao redor são coloridos, eliminando o serrilhado.
+                const expandRadius = 2;
+                for (let i = 0; i < edgePtr; i++) {
+                    const p = edges[i];
+                    const ex = p % cw;
+                    const ey = Math.floor(p / cw);
+
+                    for (let dy = -expandRadius; dy <= expandRadius; dy++) {
+                        for (let dx = -expandRadius; dx <= expandRadius; dx++) {
+                            // Formato de diamante para expansão suave e natural
+                            if (Math.abs(dx) + Math.abs(dy) > expandRadius) continue;
+                            
+                            const nx = ex + dx;
+                            const ny = ey + dy;
+                            if (nx >= 0 && nx < cw && ny >= 0 && ny < ch) {
+                                const nIdx = (ny * cw + nx) * 4;
+                                mainData[nIdx] = fillRGB.r;
+                                mainData[nIdx+1] = fillRGB.g;
+                                mainData[nIdx+2] = fillRGB.b;
+                                mainData[nIdx+3] = 255;
+                            }
+                        }
+                    }
+                }
+
+                ctx.putImageData(mainImageData, 0, 0);
+                saveState();
+                
+                // Ocultar loading
+                document.getElementById('fill-loading').style.display = 'none';
+            }, 10);
+        }
+
+        // --- DRAWING ENGINE ---
+
+        function getCanvasCoordinates(clientX, clientY) {
+            const rect = artContainer.getBoundingClientRect();
+            return {
+                x: (clientX - rect.left) / scale,
+                y: (clientY - rect.top) / scale
+            };
+        }
+
+        function startDraw(e) {
+            if (activeTouches > 1) return;
+            
+            const coords = getCanvasCoordinates(e.clientX, e.clientY);
+            
+            // Intercetação do Balde de Tinta
+            if (currentTool === 'bucket') {
+                floodFill(Math.floor(coords.x), Math.floor(coords.y), brushColor);
+                return;
+            }
+
+            isDrawing = true;
+            lastX = coords.x;
+            lastY = coords.y;
+            
+            ctx.lineWidth = brushSize; 
+            ctx.lineJoin = 'round';
+            ctx.lineCap = currentTool === 'marker' ? 'butt' : 'round';
+            
+            const hex = currentTool === 'eraser' ? '#ffffff' : brushColor;
+            
+            if (currentTool === 'eraser') {
+                ctx.globalCompositeOperation = 'destination-out';
+                ctx.globalAlpha = 1;
+            } else {
+                ctx.globalCompositeOperation = 'source-over';
+                ctx.globalAlpha = currentTool === 'marker' ? brushOpacity * 0.5 : brushOpacity;
+            }
+            ctx.strokeStyle = hex;
+            ctx.fillStyle = hex;
+
+            draw(e);
+        }
+
+        function draw(e) {
+            if (!isDrawing) return;
+            const coords = getCanvasCoordinates(e.clientX, e.clientY);
+            
+            if (currentTool === 'spray') {
+                for (let i = 0; i < 30; i++) {
+                    const angle = Math.random() * Math.PI * 2;
+                    const radius = Math.random() * brushSize;
+                    const fillX = coords.x + radius * Math.cos(angle);
+                    const fillY = coords.y + radius * Math.sin(angle);
+                    ctx.fillRect(fillX, fillY, 1, 1);
+                }
+            } else {
+                ctx.beginPath();
+                ctx.moveTo(lastX, lastY);
+                ctx.lineTo(coords.x, coords.y);
+                ctx.stroke();
+            }
+            lastX = coords.x;
+            lastY = coords.y;
+        }
+
+        function endDraw() {
+            if (isDrawing) { isDrawing = false; saveState(); }
+        }
+
+        // --- TOOLS & HELPERS ---
+        function setColor(c, el) {
+            brushColor = c;
+            if (currentTool === 'eraser') setTool('brush');
+            document.querySelectorAll('.swatch').forEach(s => s.classList.remove('active'));
+            el.classList.add('active');
+        }
+
+        function setTool(tool) {
+            currentTool = tool;
+            document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+            if(tool === 'brush') document.getElementById('btnBrush').classList.add('active');
+            if(tool === 'marker') document.getElementById('btnMarker').classList.add('active');
+            if(tool === 'spray') document.getElementById('btnSpray').classList.add('active');
+            if(tool === 'bucket') document.getElementById('btnBucket').classList.add('active');
+            if(tool === 'eraser') document.getElementById('btnEraser').classList.add('active');
+        }
+
+        function updateSettings() {
+            brushSize = parseInt(document.getElementById('sizeRange').value);
+            const opVal = document.getElementById('opacityRange').value;
+            brushOpacity = opVal / 100;
+            document.getElementById('sizeVal').innerText = brushSize;
+            document.getElementById('opacityVal').innerText = opVal + '%';
+        }
+
+        function clearCanvas() {
+            if(confirm("Limpar pintura?")) {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                saveState();
+            }
+        }
+
+        function saveState() {
+            historyStep++;
+            if (historyStep < history.length) history.length = historyStep;
+            history.push(canvas.toDataURL());
+            if (history.length > 8) { history.shift(); historyStep--; }
+        }
+
+        function undo() {
+            if (historyStep > 0) {
+                historyStep--;
+                const img = new Image();
+                img.src = history[historyStep];
+                img.onload = () => {
+                    ctx.clearRect(0, 0, canvas.width, canvas.height);
+                    ctx.globalAlpha = 1;
+                    ctx.globalCompositeOperation = 'source-over';
+                    ctx.drawImage(img, 0, 0);
+                };
+            } else if (historyStep === 0) {
+                 ctx.clearRect(0, 0, canvas.width, canvas.height);
+            }
+        }
+
+        function saveArt() {
+            const finalCanvas = document.createElement('canvas');
+            finalCanvas.width = canvas.width;
+            finalCanvas.height = canvas.height;
+            const fCtx = finalCanvas.getContext('2d');
+
+            fCtx.fillStyle = '#ffffff';
+            fCtx.fillRect(0, 0, finalCanvas.width, finalCanvas.height);
+            fCtx.drawImage(canvas, 0, 0);
+
+            if (templateImg.src && templateImg.style.display !== 'none') {
+                fCtx.globalCompositeOperation = 'multiply';
+                fCtx.drawImage(templateImg, 0, 0, finalCanvas.width, finalCanvas.height);
+            }
+
+            const link = document.createElement('a');
+            link.download = 'minha-arte-cubista.png';
+            link.href = finalCanvas.toDataURL('image/png');
+            link.click();
+            
+            const t = document.getElementById('toast');
+            t.style.opacity = '1'; t.style.top = '100px';
+            setTimeout(() => { t.style.opacity = '0'; t.style.top = '80px'; }, 2000);
+        }
+
+        // --- UI TOGGLES ---
+        let leftOpen = true, rightOpen = true;
+        
+        function togglePanel(side) {
+            const panel = document.getElementById(side === 'left' ? 'leftPanel' : 'rightPanel');
+            const icon = document.getElementById(side === 'left' ? 'icon-left' : 'icon-right');
+            const isOpen = side === 'left' ? leftOpen : rightOpen;
+
+            if (isOpen) {
+                panel.classList.add('sidebar-hidden');
+                icon.setAttribute('data-lucide', side === 'left' ? 'chevron-right' : 'chevron-left');
+            } else {
+                panel.classList.remove('sidebar-hidden');
+                icon.setAttribute('data-lucide', side === 'left' ? 'chevron-left' : 'chevron-right');
+            }
+            if (side === 'left') leftOpen = !leftOpen; else rightOpen = !rightOpen;
+            lucide.createIcons();
+        }
+        
+        function goHome() {
+            if(confirm("Voltar para galeria?")) location.reload();
+        }
+
+    </script>
+</body>
+</html>
